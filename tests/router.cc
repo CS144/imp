@@ -414,6 +414,54 @@ void network_simulator()
     }
   }
 
+  cout << green << "\n\nTesting routes with the same prefix..." << normal << "\n\n";
+  {
+    Router router {};
+
+    auto addr_in = random_router_ethernet_address();
+
+    auto frames_in = make_shared<FramesOut>();
+    auto frames_8 = make_shared<FramesOut>();
+    auto frames_16 = make_shared<FramesOut>();
+
+    size_t interface_in = router.add_interface(
+      make_shared<NetworkInterface>( "eth0", frames_in, addr_in, Address { "192.168.0.1" } ) );
+    size_t interface_8 = router.add_interface(
+      make_shared<NetworkInterface>( "eth1", frames_8, random_router_ethernet_address(), Address { "10.0.0.1" } ) );
+    size_t interface_16 = router.add_interface( make_shared<NetworkInterface>(
+      "eth2", frames_16, random_router_ethernet_address(), Address { "10.0.1.1" } ) );
+
+    // The router has 10.0.0.0 /8 and /16, so a map based on the IP address won't store both routes
+    router.add_route( ip( "10.0.0.0" ), 8, {}, interface_8 );
+    router.add_route( ip( "10.0.0.0" ), 16, {}, interface_16 );
+
+    InternetDatagram dg1 { { .len = 20, .ttl = 64, .src = ip( "192.168.0.2" ), .dst = ip( "10.0.5.5" ) } };
+    dg1.header.compute_checksum();
+    router.interface( interface_in )
+      ->recv_frame(
+        { .header = { .dst = addr_in, .src = random_host_ethernet_address(), .type = EthernetHeader::TYPE_IPv4 },
+          .payload = serialize( dg1 ) } );
+    router.route();
+
+    frames_16->expect_frame(); // this also removes the frame so the next test works correctly
+    if ( !frames_8->frames.empty() ) {
+      throw runtime_error( "10.0.5.5 should have used the /16 route" );
+    }
+
+    InternetDatagram dg2 { { .len = 20, .ttl = 64, .src = ip( "192.168.0.2" ), .dst = ip( "10.1.5.5" ) } };
+    dg2.header.compute_checksum();
+    router.interface( interface_in )
+      ->recv_frame(
+        { .header = { .dst = addr_in, .src = random_host_ethernet_address(), .type = EthernetHeader::TYPE_IPv4 },
+          .payload = serialize( dg2 ) } );
+    router.route();
+
+    frames_8->expect_frame();
+    if ( !frames_16->frames.empty() ) {
+      throw runtime_error( "10.1.5.5 should have used the /8 route" );
+    }
+  }
+
   cout << "\n\n\033[32;1mCongratulations! All datagrams were routed successfully.\033[m\n";
 }
 } // namespace
