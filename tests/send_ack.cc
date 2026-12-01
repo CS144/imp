@@ -93,6 +93,25 @@ int main()
       test.execute( AckReceived { Wrap32 { isn + 5001 } }.with_win( 10000 ) );
       test.execute( ExpectSeqnosInFlight { 0 } );
     }
+
+    // Kevin Lai (updated from Jared Wasserman's test case above) 
+    {
+      TCPConfig cfg;
+      const Wrap32 isn( rd() );
+      cfg.isn = isn;
+
+      TCPSenderTestHarness test { "Impossible ackno (beyond next seqno) is ignored", cfg };
+      test.execute( Push {} );
+      test.execute( ExpectMessage {}.with_no_flags().with_syn( true ).with_payload_size( 0 ).with_seqno( isn ) );
+      test.execute( ExpectSeqnosInFlight { 1 } );
+      test.execute( AckReceived { Wrap32 { isn } }.with_win( 1000 ) );
+      test.execute( Push { "a" } );
+      test.execute( ExpectMessage {}.with_no_flags().with_data( "a" ) );
+      test.execute( ExpectNoSegment {} );
+      test.execute( AckReceived { Wrap32 { isn + 3 } }.with_win( 1000 ) );
+      test.execute( ExpectSeqnosInFlight { 2 } );
+      test.execute( HasError { false } );
+    }
   } catch ( const exception& e ) {
     cerr << e.what() << "\n";
     return 1;
